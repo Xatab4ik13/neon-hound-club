@@ -21,7 +21,9 @@ async function fetchMeSafe(): Promise<MeUser | null> {
     return res.user;
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return null;
-    return null;
+    // Сетевой сбой/5xx не значит «разлогинен»: не кладём null в общий кеш
+    // ["auth","me"], иначе кабинет выкидывает на /login посреди прокрута.
+    throw e;
   }
 }
 
@@ -38,13 +40,18 @@ export const Route = createFileRoute("/blogger")({
   beforeLoad: async ({ context, location }) => {
     if (typeof window === "undefined") return; // SSR: cookie нет, доверяем клиенту
     const queryClient = (context as { queryClient?: QueryClient }).queryClient;
-    const user = queryClient
-      ? await queryClient.ensureQueryData({
-          queryKey: ["auth", "me"],
-          queryFn: fetchMeSafe,
-          staleTime: 60_000,
-        })
-      : await fetchMeSafe();
+    let user: MeUser | null;
+    try {
+      user = queryClient
+        ? await queryClient.ensureQueryData({
+            queryKey: ["auth", "me"],
+            queryFn: fetchMeSafe,
+            staleTime: 60_000,
+          })
+        : await fetchMeSafe();
+    } catch {
+      return; // сеть моргнула — пускаем, роль перепроверит layout по /me
+    }
     if (!user) {
       throw redirect({ to: "/login", search: { redirect: location.href } as never });
     }
