@@ -466,7 +466,7 @@ function Roller({
           <RollerIdle />
         ) : (
           strip.map((c, i) => (
-            <RollerCard key={i} card={c} highlight={hasCandidate && i === winnerIndex} />
+            <RollerCard key={i} card={c} highlight={hasCandidate && i === winnerIndex} showAvatar={Math.abs(i - winnerIndex) <= 40} />
           ))
         )}
       </div>
@@ -524,7 +524,7 @@ function RollerIdle() {
   );
 }
 
-function RollerCard({ card, highlight }: { card: StripCard; highlight: boolean }) {
+function RollerCard({ card, highlight, showAvatar }: { card: StripCard; highlight: boolean; showAvatar: boolean }) {
   const rank = RANK_BY_ID[(card.rankId as RankId) ?? "rookie"] ?? RANK_BY_ID.rookie;
   const accent = rank.accent;
   const initials = initialsFromNick(card.nick);
@@ -555,7 +555,7 @@ function RollerCard({ card, highlight }: { card: StripCard; highlight: boolean }
             boxShadow: `inset 0 0 0 1.5px ${accent}`,
           }}
         >
-          {card.avatarUrl ? (
+          {showAvatar && card.avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={card.avatarUrl}

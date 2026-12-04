@@ -62,6 +62,9 @@ export async function buildApp() {
   await app.register(rateLimit, {
     max: 200,
     timeWindow: "1 minute",
+    // Картинки (/media) не считаем: лента розыгрыша грузит тысячи аватарок,
+    // и лимит выбивал проверку сессии → выкидывало из аккаунта.
+    allowList: (req) => req.url.startsWith("/media"),
   });
 
   await app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } });
