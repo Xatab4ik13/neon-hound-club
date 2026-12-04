@@ -36,9 +36,9 @@ const RANK_BY_ID = Object.fromEntries(RANKS.map((r) => [r.id, r])) as Record<
 const CARD_W = 168;
 const CARD_GAP = 10;
 const STEP = CARD_W + CARD_GAP;
-const STRIP_LEN = 90;
-const WINNER_INDEX = 80;
-const SPIN_MS = 6500;
+// Лента = все участники по одному разу в случайном порядке, победитель в конце, за ним хвост.
+const TAIL_CARDS = 8;
+const SPIN_MS = 20000;
 
 type StripCard = {
   userId: string;
@@ -85,6 +85,7 @@ function BloggerRaffleDetailPage() {
   const [offsetPx, setOffsetPx] = useState(0);
   const [candidate, setCandidate] = useState<DrawResult | null>(null);
   const [muted, setMuted] = useState(false);
+  const [winnerIndex, setWinnerIndex] = useState(0);
   // Тестовый режим: ничего не записывается, «Зафиксировать» двигает слот только локально.
   const [testMode, setTestMode] = useState(false);
   const [testCounts, setTestCounts] = useState<Record<string, number>>({});
@@ -186,24 +187,22 @@ function BloggerRaffleDetailPage() {
       return;
     }
 
-    // 2) Собираем полосу: 80 случайных взвешенных карточек + карточка победителя на 80 + хвост
+    // 2) Собираем полосу: все участники (кроме победителя) в случайном порядке,
+    //    победитель после них, затем хвост из случайных карточек.
     const winnerCard = drawToStripCard(drawn);
-    const newStrip: StripCard[] = new Array(STRIP_LEN);
-    for (let i = 0; i < STRIP_LEN; i++) {
-      const p = pickWeighted(board.participants, totalT);
-      newStrip[i] = p ? partToStripCard(p) : winnerCard;
+    const others = board.participants.filter((p) => p.userId !== winnerCard.userId);
+    for (let i = others.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [others[i], others[j]] = [others[j]!, others[i]!];
     }
-    newStrip[WINNER_INDEX] = winnerCard;
-    if (
-      board.participants.length > 1 &&
-      newStrip[WINNER_INDEX - 1]?.userId === winnerCard.userId
-    ) {
-      let other = board.participants[0];
-      while (other.userId === winnerCard.userId) {
-        other = pickWeighted(board.participants, totalT) ?? other;
-      }
-      newStrip[WINNER_INDEX - 1] = partToStripCard(other);
+    const newStrip: StripCard[] = others.map(partToStripCard);
+    const winnerIndex = newStrip.length;
+    newStrip.push(winnerCard);
+    for (let i = 0; i < TAIL_CARDS; i++) {
+      const p = pickWeighted(others, totalT);
+      newStrip.push(p ? partToStripCard(p) : winnerCard);
     }
+    setWinnerIndex(winnerIndex);
 
     setStrip(newStrip);
     setCandidate(null);
@@ -215,11 +214,11 @@ function BloggerRaffleDetailPage() {
         const containerEl = document.getElementById("roller-viewport");
         const containerW = containerEl?.clientWidth ?? 900;
         const jitter = (Math.random() - 0.5) * (CARD_W - 40);
-        const winnerCenter = WINNER_INDEX * STEP + CARD_W / 2;
+        const winnerCenter = winnerIndex * STEP + CARD_W / 2;
         const target = containerW / 2 - winnerCenter + jitter;
         setSpinning(true);
         setOffsetPx(target);
-        if (!mutedRef.current) playSpin(WINNER_INDEX, SPIN_MS);
+        if (!mutedRef.current) playSpin(winnerIndex, SPIN_MS);
       });
     });
 
@@ -337,7 +336,7 @@ function BloggerRaffleDetailPage() {
               </div>
             )}
             <PrizeBanner prize={availablePrize} candidate={candidate} />
-            <Roller strip={strip} offsetPx={offsetPx} spinning={spinning} hasCandidate={!!candidate} />
+            <Roller strip={strip} offsetPx={offsetPx} spinning={spinning} hasCandidate={!!candidate} winnerIndex={winnerIndex} />
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               {!candidate ? (
@@ -443,11 +442,13 @@ function Roller({
   offsetPx,
   spinning,
   hasCandidate,
+  winnerIndex,
 }: {
   strip: StripCard[];
   offsetPx: number;
   spinning: boolean;
   hasCandidate: boolean;
+  winnerIndex: number;
 }) {
   const idle = strip.length === 0;
 
@@ -487,7 +488,7 @@ function Roller({
           <RollerIdle />
         ) : (
           strip.map((c, i) => (
-            <RollerCard key={i} card={c} highlight={hasCandidate && i === WINNER_INDEX} />
+            <RollerCard key={i} card={c} highlight={hasCandidate && i === winnerIndex} />
           ))
         )}
       </div>

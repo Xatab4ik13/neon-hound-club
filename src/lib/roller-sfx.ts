@@ -75,7 +75,7 @@ export function playSpin(totalCards: number, durationMs: number) {
   if (!c) return;
   const start = c.currentTime + 0.02;
   const dur = durationMs / 1000;
-  const n = Math.min(totalCards, 90);
+  const n = Math.min(totalCards, 160);
   for (let i = 1; i <= n; i++) {
     const progress = i / n; // позиционный прогресс (равномерно по карточкам)
     const tNorm = timeForProgress(progress); // прогресс времени с учётом easing
