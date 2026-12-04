@@ -641,7 +641,7 @@ function PrizesEditor({ raffleId }: { raffleId: string }) {
 function ScriptEditor({ raffleId }: { raffleId: string }) {
   const qc = useQueryClient();
   const checkQk = ["admin", "raffles", raffleId, "script-check"] as const;
-  const { data, refetch, isFetching } = useQuery({
+  const { data, refetch, isFetching, isPending, isError, error } = useQuery({
     queryKey: checkQk,
     queryFn: () => fetchRaffleScriptCheck(raffleId),
   });
@@ -718,7 +718,17 @@ function ScriptEditor({ raffleId }: { raffleId: string }) {
             </div>
           );
         })}
-        {items.length === 0 && <div className="text-xs text-zinc-500">Сначала добавьте призы.</div>}
+        {isError && (
+          <div role="alert" className="text-xs text-destructive">
+            {error instanceof ApiError && error.status === 404
+              ? "Настройка победителей недоступна на сервере. Нужно обновить бэкенд, затем нажать «Обновить проверку»."
+              : `Не удалось загрузить настройку победителей: ${error instanceof Error ? error.message : "ошибка запроса"}`}
+          </div>
+        )}
+        {!isError && isPending && <div className="text-xs text-muted-foreground">Загрузка победителей…</div>}
+        {!isError && !isPending && items.length === 0 && (
+          <div className="text-xs text-muted-foreground">Сначала добавьте призы.</div>
+        )}
       </div>
       <div className="mt-3">
         <Btn variant="ghost" onClick={() => refetch()} disabled={isFetching}>
