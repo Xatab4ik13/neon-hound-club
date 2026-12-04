@@ -11,3 +11,4 @@
 - HellSpin seasons never auto-start: `seasonBounds` in `server/src/lib/season-clock.ts` is pinned to the current season until the owner confirms the next one, because season starts reset activity progress.
 - HellSpin physical rewards ship via a 0 ₽ order with `kind_summary="spin"` and `spin_winner_id` (`server/src/lib/spin-delivery.ts`), because users pay only server-calculated CDEK delivery and the CRM must show it next to shop orders.
 - Scripted raffle winners live in `raffle_prizes.scripted_user_ids` (admin-only, stripped from the blogger board); draw/confirm follow them by slot, and the blogger page test mode sends `testSlot` and never persists, because pre-verified winners must land exactly and rehearsals must not record anything.
+- Keep raffle winner selection in a per-slot admin picker using the existing user search; reject interior empty slots before saving, because filtering blanks would silently change prize order.

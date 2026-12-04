@@ -42,6 +42,8 @@ import {
 } from "@/lib/blogger-raffles";
 import { ApiError } from "@/lib/api";
 import { uploadFileToS3 } from "@/lib/garage-api";
+import { RaffleWinnerPicker } from "@/components/admin/RaffleWinnerPicker";
+import { raffleScriptNicks } from "@/lib/raffle-script-slots";
 import type { RaffleListItem, RaffleStatus } from "@/lib/queries";
 
 export const Route = createFileRoute("/admin/raffles")({
@@ -645,14 +647,11 @@ function ScriptEditor({ raffleId }: { raffleId: string }) {
     queryKey: checkQk,
     queryFn: () => fetchRaffleScriptCheck(raffleId),
   });
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, string[]>>({});
 
   const save = useMutation({
-    mutationFn: ({ prizeId, text }: { prizeId: string; text: string }) =>
-      saveRafflePrizeScript(
-        prizeId,
-        text.split("\n").map((l) => l.trim()).filter(Boolean),
-      ),
+    mutationFn: ({ prizeId, nicks }: { prizeId: string; nicks: string[] }) =>
+      saveRafflePrizeScript(prizeId, nicks),
     onSuccess: (_r, v) => {
       toast.success("Сохранено");
       setDrafts((d) => {
@@ -671,14 +670,14 @@ function ScriptEditor({ raffleId }: { raffleId: string }) {
     <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
       <div className="mb-1 text-sm font-medium">Заранее определённые победители</div>
       <p className="mb-3 text-xs text-zinc-500">
-        По одному нику в строке, по порядку слотов. Пустой список — приз разыгрывается случайно.
-        Видно только админам.
+        Победители по призовым местам. Пустой список — случайный розыгрыш. Видно только админам.
       </p>
       <div className="space-y-4">
         {items.map((it) => {
-          const saved = it.slots.map((s) => s.nick ?? "").join("\n");
-          const text = drafts[it.prizeId] ?? saved;
-          const dirty = drafts[it.prizeId] !== undefined && drafts[it.prizeId] !== saved;
+          const saved = Array.from({ length: it.qty }, (_, index) => it.slots[index]?.nick ?? "");
+          const selected = drafts[it.prizeId] ?? saved;
+          const nicks = raffleScriptNicks(selected);
+          const dirty = selected.some((nick, index) => nick !== saved[index]);
           const filled = it.slots.length;
           return (
             <div key={it.prizeId} className="rounded border border-zinc-200 p-3 dark:border-zinc-800">
@@ -688,13 +687,19 @@ function ScriptEditor({ raffleId }: { raffleId: string }) {
                   {filled} из {it.qty} · зафиксировано {it.fixedCount}
                 </span>
               </div>
-              <textarea
-                value={text}
-                onChange={(e) => setDrafts((d) => ({ ...d, [it.prizeId]: e.target.value }))}
-                rows={Math.min(10, Math.max(2, it.qty))}
-                className="w-full rounded border border-zinc-300 bg-transparent p-2 font-mono text-xs dark:border-zinc-700"
-                placeholder="ник победителя слота 1"
-              />
+              <div className="space-y-2">
+                {saved.map((_, index) => (
+                  <RaffleWinnerPicker key={index} label={`${it.name} · место ${index + 1}`}
+                    value={selected[index] ?? ""}
+                    onChange={(nick) => setDrafts((draft) => {
+                      const next = [...selected];
+                      next[index] = nick;
+                      return { ...draft, [it.prizeId]: next };
+                    })}
+                  />
+                ))}
+              </div>
+              {nicks === null && <p className="mt-2 text-xs text-destructive">Есть пустое место перед выбранным победителем.</p>}
               {it.slots.length > 0 && (
                 <ol className="mt-2 space-y-0.5 text-xs">
                   {it.slots.map((s) => (
@@ -709,8 +714,8 @@ function ScriptEditor({ raffleId }: { raffleId: string }) {
               <div className="mt-2">
                 <Btn
                   variant="primary"
-                  disabled={!dirty || save.isPending}
-                  onClick={() => save.mutate({ prizeId: it.prizeId, text })}
+                  disabled={!dirty || nicks === null || save.isPending}
+                  onClick={() => { if (nicks) save.mutate({ prizeId: it.prizeId, nicks }); }}
                 >
                   Сохранить
                 </Btn>
