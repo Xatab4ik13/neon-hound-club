@@ -18,6 +18,7 @@ import {
   enterRaffle,
   getRaffleBoard,
   listRafflePrizes,
+  checkRaffleScript,
   pickWinner,
 } from "../lib/raffles.js";
 
@@ -395,6 +396,55 @@ export async function adminRafflePrizesRoutes(app: FastifyInstance) {
   });
 }
 
+// ---------- ADMIN: ЗАРАНЕЕ ОПРЕДЕЛЁННЫЕ ПОБЕДИТЕЛИ ----------
+
+export async function adminRaffleScriptRoutes(app: FastifyInstance) {
+  // PUT /api/v1/admin/raffles/prizes/:prizeId/script — ники по слотам (порядок = порядок слотов)
+  const schema = z.object({ nicks: z.array(z.string().trim().min(1).max(64)).max(10_000) });
+  app.put<{ Params: { prizeId: string } }>(
+    "/prizes/:prizeId/script",
+    { preHandler: requireAdmin },
+    async (req, reply) => {
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return reply.code(400).send({ error: "invalid_input" });
+      const [prize] = await db.select().from(rafflePrizes).where(eq(rafflePrizes.id, req.params.prizeId)).limit(1);
+      if (!prize) return reply.code(404).send({ error: "not_found" });
+      const nicks = parsed.data.nicks;
+      if (nicks.length > prize.qty) {
+        return reply.code(400).send({ error: "too_many", message: `Ников больше, чем слотов приза (${prize.qty})` });
+      }
+      const ids: string[] = [];
+      const errors: string[] = [];
+      for (const nick of nicks) {
+        const found = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(sql`lower(${users.nick}) = lower(${nick})`)
+          .limit(2);
+        if (found.length !== 1) {
+          errors.push(found.length === 0 ? `«${nick}» — нет такого ника` : `«${nick}» — ник не уникален`);
+          continue;
+        }
+        const [{ c }] = await db
+          .select({ c: count() })
+          .from(raffleEntries)
+          .where(and(eq(raffleEntries.raffleId, prize.raffleId), eq(raffleEntries.userId, found[0]!.id)));
+        if (c === 0) errors.push(`«${nick}» — не участвует в этом розыгрыше`);
+        ids.push(found[0]!.id);
+      }
+      if (new Set(ids).size !== ids.length) errors.push("Один и тот же ник указан дважды");
+      if (errors.length) return reply.code(400).send({ error: "invalid_nicks", message: errors.join("; ") });
+      await db.update(rafflePrizes).set({ scriptedUserIds: ids }).where(eq(rafflePrizes.id, prize.id));
+      return { ok: true, count: ids.length };
+    },
+  );
+
+  // GET /api/v1/admin/raffles/:id/script-check
+  app.get<{ Params: { id: string } }>("/:id/script-check", { preHandler: requireAdmin }, async (req) => {
+    return { items: await checkRaffleScript(req.params.id) };
+  });
+}
+
 // ---------- BLOGGER: ROULETTE ----------
 
 export async function bloggerRafflesRoutes(app: FastifyInstance) {
@@ -435,7 +485,12 @@ export async function bloggerRafflesRoutes(app: FastifyInstance) {
     "/:id/prizes/:prizeId/draw",
     { preHandler: requireBloggerOrAdmin },
     async (req, reply) => {
-      const r = await drawRafflePrizeWinner({ raffleId: req.params.id, prizeId: req.params.prizeId });
+      const body = (req.body ?? {}) as { testSlot?: unknown };
+      const testSlot =
+        typeof body.testSlot === "number" && Number.isInteger(body.testSlot) && body.testSlot >= 0
+          ? body.testSlot
+          : undefined;
+      const r = await drawRafflePrizeWinner({ raffleId: req.params.id, prizeId: req.params.prizeId, testSlot });
       if (!r.ok) {
         const code = r.reason === "prize_not_found" ? 404 : r.reason === "no_entries" ? 409 : 400;
         return reply.code(code).send({ error: r.reason });
@@ -461,7 +516,7 @@ export async function bloggerRafflesRoutes(app: FastifyInstance) {
         const code =
           r.reason === "prize_not_found" || r.reason === "entry_not_found"
             ? 404
-            : r.reason === "prize_exhausted" || r.reason === "entry_already_won"
+            : r.reason === "prize_exhausted" || r.reason === "entry_already_won" || r.reason === "not_scripted_winner"
               ? 409
               : 400;
         return reply.code(code).send({ error: r.reason });

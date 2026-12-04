@@ -9,6 +9,7 @@ import {
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { users } from "./users.js";
 
 
@@ -95,6 +96,8 @@ export const rafflePrizes = pgTable(
     name: varchar("name", { length: 200 }).notNull(),
     qty: integer("qty").notNull().default(1),
     position: integer("position").notNull().default(0),
+    // Заранее определённые победители по слотам (порядок = порядок слотов). Только для админов.
+    scriptedUserIds: uuid("scripted_user_ids").array().notNull().default(sql`'{}'::uuid[]`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({

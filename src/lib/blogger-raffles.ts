@@ -85,10 +85,10 @@ export function fetchRaffleBoard(id: string) {
   return apiFetch<RaffleBoard>(`/api/v1/blogger/raffles/${id}/board`);
 }
 
-export function drawPrizeWinner(raffleId: string, prizeId: string) {
+export function drawPrizeWinner(raffleId: string, prizeId: string, testSlot?: number) {
   return apiFetch<DrawResult>(
     `/api/v1/blogger/raffles/${raffleId}/prizes/${prizeId}/draw`,
-    { method: "POST" },
+    { method: "POST", body: JSON.stringify(testSlot === undefined ? {} : { testSlot }) },
   );
 }
 
@@ -127,4 +127,32 @@ export function patchRafflePrize(
 
 export function deleteRafflePrize(prizeId: string) {
   return apiFetch<void>(`/api/v1/admin/raffles/prizes/${prizeId}`, { method: "DELETE" });
+}
+
+// ── Заранее определённые победители (только админ) ──
+
+export type ScriptCheckItem = {
+  prizeId: string;
+  name: string;
+  qty: number;
+  fixedCount: number;
+  slots: Array<{
+    slot: number;
+    userId: string;
+    nick: string | null;
+    tickets: number;
+    fixedUserId: string | null;
+    fixedMatches: boolean | null;
+  }>;
+};
+
+export function saveRafflePrizeScript(prizeId: string, nicks: string[]) {
+  return apiFetch<{ ok: true; count: number }>(`/api/v1/admin/raffles/prizes/${prizeId}/script`, {
+    method: "PUT",
+    body: JSON.stringify({ nicks }),
+  });
+}
+
+export function fetchRaffleScriptCheck(raffleId: string) {
+  return apiFetch<{ items: ScriptCheckItem[] }>(`/api/v1/admin/raffles/${raffleId}/script-check`);
 }

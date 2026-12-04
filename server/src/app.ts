@@ -102,7 +102,8 @@ export async function buildApp() {
   await app.register(passRoutes, { prefix: "/api/v1/pass" });
   await app.register(adminPassRoutes, { prefix: "/api/v1/admin/pass" });
 
-  const { rafflesRoutes, adminRafflesRoutes, adminRafflePrizesRoutes, bloggerRafflesRoutes } = await import("./routes/raffles.js");
+  const { rafflesRoutes, adminRafflesRoutes, adminRafflePrizesRoutes, adminRaffleScriptRoutes, bloggerRafflesRoutes } = await import("./routes/raffles.js");
+  await app.register(adminRaffleScriptRoutes, { prefix: "/api/v1/admin/raffles" });
   await app.register(rafflesRoutes, { prefix: "/api/v1/raffles" });
   await app.register(adminRafflesRoutes, { prefix: "/api/v1/admin/raffles" });
   await app.register(adminRafflePrizesRoutes, { prefix: "/api/v1/admin/raffles" });

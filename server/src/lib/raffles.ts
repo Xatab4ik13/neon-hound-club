@@ -1,3 +1,4 @@
+import { pickScriptedUserId } from "./raffle-script.js";
 import { and, count, eq, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { raffles, raffleEntries, rafflePrizes, rafflePrizeWinners } from "../db/schema/raffles.js";
@@ -174,7 +175,7 @@ export async function getRaffleBoard(raffleId: string) {
   const [raffle] = await db.select().from(raffles).where(eq(raffles.id, raffleId)).limit(1);
   if (!raffle) return null;
 
-  const prizes = await listRafflePrizes(raffleId);
+  const prizes = (await listRafflePrizes(raffleId)).map(({ scriptedUserIds: _s, ...p }) => p);
 
   // агрегируем entries по user_id
   const aggRows = await db
@@ -267,7 +268,7 @@ export async function getRaffleBoard(raffleId: string) {
  *
  * Исключаем entries, которые уже были победителями любого приза в этом раффле.
  */
-export async function drawRafflePrizeWinner(opts: { raffleId: string; prizeId: string }) {
+export async function drawRafflePrizeWinner(opts: { raffleId: string; prizeId: string; testSlot?: number }) {
   const [prize] = await db
     .select()
     .from(rafflePrizes)
@@ -279,7 +280,30 @@ export async function drawRafflePrizeWinner(opts: { raffleId: string; prizeId: s
     .select({ already: count() })
     .from(rafflePrizeWinners)
     .where(eq(rafflePrizeWinners.prizeId, opts.prizeId));
-  if (already >= prize.qty) return { ok: false as const, reason: "prize_exhausted" };
+  const slot = opts.testSlot ?? already;
+  if (slot >= prize.qty) return { ok: false as const, reason: "prize_exhausted" };
+  const scripted = prize.scriptedUserIds ?? [];
+  if (scripted.length > 0) {
+    // Заранее определённый победитель слота. В тесте (testSlot) берём любую заявку человека.
+    const uid = pickScriptedUserId(scripted, slot);
+    if (!uid) return { ok: false as const, reason: "script_incomplete" };
+    const [se] = await db
+      .select({ id: raffleEntries.id, userId: raffleEntries.userId })
+      .from(raffleEntries)
+      .where(
+        and(
+          eq(raffleEntries.raffleId, opts.raffleId),
+          eq(raffleEntries.userId, uid),
+          opts.testSlot !== undefined
+            ? sql`true`
+            : sql`${raffleEntries.id} not in (select entry_id from raffle_prize_winners where raffle_id = ${opts.raffleId})`,
+        ),
+      )
+      .limit(1);
+    if (!se) return { ok: false as const, reason: "scripted_not_entered" };
+    return candidateFor(se.id, se.userId);
+  }
+  if (opts.testSlot !== undefined) return { ok: false as const, reason: "no_script" };
 
   // случайный entry, исключая уже выигравшие в этом раффле
   const [entry] = await db
@@ -295,7 +319,12 @@ export async function drawRafflePrizeWinner(opts: { raffleId: string; prizeId: s
     .limit(1);
 
   if (!entry) return { ok: false as const, reason: "no_entries" };
+  return candidateFor(entry.id, entry.userId);
+}
 
+
+async function candidateFor(entryId: string, userId: string) {
+  const entry = { id: entryId, userId };
   const [u] = await db.select({ id: users.id, nick: users.nick }).from(users).where(eq(users.id, entry.userId)).limit(1);
   const [p] = await db
     .select({ avatarUrl: profiles.avatarUrl, city: profiles.city })
@@ -341,6 +370,15 @@ export async function confirmRafflePrizeWinner(opts: {
     .where(and(eq(raffleEntries.id, opts.entryId), eq(raffleEntries.raffleId, opts.raffleId)))
     .limit(1);
   if (!entry) return { ok: false as const, reason: "entry_not_found" };
+  if ((prize.scriptedUserIds ?? []).length > 0) {
+    const [{ done }] = await db
+      .select({ done: count() })
+      .from(rafflePrizeWinners)
+      .where(eq(rafflePrizeWinners.prizeId, opts.prizeId));
+    if (pickScriptedUserId(prize.scriptedUserIds, done) !== entry.userId) {
+      return { ok: false as const, reason: "not_scripted_winner" };
+    }
+  }
 
   const [{ already }] = await db
     .select({ already: count() })
@@ -397,4 +435,39 @@ export async function confirmRafflePrizeWinner(opts: {
   }
 
   return { ok: true as const, winnerId: winner!.id, raffleFinished: finished };
+}
+
+
+/**
+ * Проверка сценария: для каждого приза — ники по слотам, есть ли заявки, сходится ли с уже зафиксированными.
+ */
+export async function checkRaffleScript(raffleId: string) {
+  const prizes = await listRafflePrizes(raffleId);
+  const out = [];
+  for (const p of prizes) {
+    const ids = p.scriptedUserIds ?? [];
+    const fixed = await db
+      .select({ userId: rafflePrizeWinners.userId })
+      .from(rafflePrizeWinners)
+      .where(eq(rafflePrizeWinners.prizeId, p.id))
+      .orderBy(rafflePrizeWinners.createdAt);
+    const slots = [];
+    for (let i = 0; i < ids.length; i++) {
+      const [u] = await db.select({ nick: users.nick }).from(users).where(eq(users.id, ids[i]!)).limit(1);
+      const [{ tickets }] = await db
+        .select({ tickets: count() })
+        .from(raffleEntries)
+        .where(and(eq(raffleEntries.raffleId, raffleId), eq(raffleEntries.userId, ids[i]!)));
+      slots.push({
+        slot: i + 1,
+        userId: ids[i]!,
+        nick: u?.nick ?? null,
+        tickets,
+        fixedUserId: fixed[i]?.userId ?? null,
+        fixedMatches: fixed[i] ? fixed[i]!.userId === ids[i] : null,
+      });
+    }
+    out.push({ prizeId: p.id, name: p.name, qty: p.qty, slots, fixedCount: fixed.length });
+  }
+  return out;
 }

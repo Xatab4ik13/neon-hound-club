@@ -85,18 +85,30 @@ function BloggerRaffleDetailPage() {
   const [offsetPx, setOffsetPx] = useState(0);
   const [candidate, setCandidate] = useState<DrawResult | null>(null);
   const [muted, setMuted] = useState(false);
+  // Тестовый режим: ничего не записывается, «Зафиксировать» двигает слот только локально.
+  const [testMode, setTestMode] = useState(false);
+  const [testCounts, setTestCounts] = useState<Record<string, number>>({});
+  const [testRecorded, setTestRecorded] = useState(false);
+  const [testLog, setTestLog] = useState<Array<{ prize: string; slot: number; nick: string }>>([]);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
 
   const drawMu = useMutation({
-    mutationFn: ({ prizeId }: { prizeId: string }) => drawPrizeWinner(raffleId, prizeId),
+    mutationFn: ({ prizeId, testSlot }: { prizeId: string; testSlot?: number }) =>
+      drawPrizeWinner(raffleId, prizeId, testSlot),
     onError: (e) => {
       const msg = e instanceof ApiError
         ? e.code === "no_entries"
           ? "Нет участников"
           : e.code === "prize_exhausted"
             ? "Все слоты приза разыграны"
-            : e.message
+            : e.code === "no_script"
+              ? "Тест работает только для призов с заранее заданными победителями"
+              : e.code === "scripted_not_entered"
+                ? "Заданный победитель не участвует в розыгрыше"
+                : e.code === "script_incomplete"
+                  ? "Для этого слота не задан победитель"
+                  : e.message
         : "Не получилось";
       toast.error(msg);
     },
@@ -148,7 +160,8 @@ function BloggerRaffleDetailPage() {
   for (const w of board.winners) {
     winnersByPrize.set(w.prizeId, (winnersByPrize.get(w.prizeId) ?? 0) + 1);
   }
-  const prizeRemaining = (p: RafflePrizeDto) => p.qty - (winnersByPrize.get(p.id) ?? 0);
+  const prizeRemaining = (p: RafflePrizeDto) =>
+    p.qty - (testMode ? (testCounts[p.id] ?? 0) : (winnersByPrize.get(p.id) ?? 0));
 
   const availablePrize =
     (selectedPrizeId && board.prizes.find((p) => p.id === selectedPrizeId && prizeRemaining(p) > 0)) ||
@@ -165,7 +178,10 @@ function BloggerRaffleDetailPage() {
     // 1) Получаем кандидата с бекенда
     let drawn: DrawResult;
     try {
-      drawn = await drawMu.mutateAsync({ prizeId: availablePrize.id });
+      drawn = await drawMu.mutateAsync({
+        prizeId: availablePrize.id,
+        testSlot: testMode ? (testCounts[availablePrize.id] ?? 0) : undefined,
+      });
     } catch {
       return;
     }
@@ -216,6 +232,13 @@ function BloggerRaffleDetailPage() {
 
   const confirmAndContinue = async () => {
     if (!candidate || !availablePrize) return;
+    if (testMode) {
+      const slot = (testCounts[availablePrize.id] ?? 0) + 1;
+      setTestCounts((c) => ({ ...c, [availablePrize.id]: slot }));
+      setTestLog((l) => [...l, { prize: availablePrize.name, slot, nick: candidate.nick }]);
+      setTestRecorded(true);
+      return;
+    }
     try {
       await confirmMu.mutateAsync({ prizeId: availablePrize.id, entryId: candidate.entryId });
     } catch {
@@ -227,6 +250,12 @@ function BloggerRaffleDetailPage() {
     setCandidate(null);
     setStrip([]);
     setOffsetPx(0);
+    if (testMode) {
+      setTestRecorded(false);
+      const used = testCounts[availablePrize?.id ?? ""] ?? 0;
+      if (availablePrize && used >= availablePrize.qty) setSelectedPrizeId(null);
+      return;
+    }
     // если у текущего приза не осталось слотов — снимаем выделение
     const fresh = qc.getQueryData<RaffleBoard>(bloggerQk.board(raffleId));
     if (fresh && availablePrize) {
@@ -238,7 +267,18 @@ function BloggerRaffleDetailPage() {
   };
 
   const finished = board.raffle.status === "finished";
-  const recorded = !!candidate && confirmMu.isSuccess;
+  const recorded = !!candidate && (testMode ? testRecorded : confirmMu.isSuccess);
+  const toggleTest = () => {
+    if (spinning || drawMu.isPending) return;
+    setTestMode((t) => !t);
+    setTestCounts({});
+    setTestLog([]);
+    setTestRecorded(false);
+    setCandidate(null);
+    setStrip([]);
+    setOffsetPx(0);
+    confirmMu.reset();
+  };
 
   return (
     <main className="relative flex-1 px-4 py-6 md:px-8 md:py-8">
@@ -261,6 +301,14 @@ function BloggerRaffleDetailPage() {
               {finished && <span className="ml-2 text-primary">· завершён</span>}
             </p>
           </div>
+          <div className="flex shrink-0 gap-2">
+          <button
+            type="button"
+            onClick={toggleTest}
+            className={`h-10 border px-3 font-mono text-[11px] uppercase tracking-wider ${testMode ? "border-amber-400 bg-amber-400/15 text-amber-300" : "border-white/[0.08] text-muted-foreground hover:text-primary"}`}
+          >
+            {testMode ? "Тест: вкл" : "Тест"}
+          </button>
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
@@ -269,10 +317,25 @@ function BloggerRaffleDetailPage() {
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
+          </div>
         </div>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="flex min-w-0 flex-col">
+            {testMode && (
+              <div className="mb-3 border border-amber-400/50 bg-amber-400/10 px-4 py-2 text-sm text-amber-200">
+                Тестовый режим: ничего не записывается, победители не фиксируются.
+                {testLog.length > 0 && (
+                  <ol className="mt-2 space-y-0.5 font-mono text-xs">
+                    {testLog.map((t, i) => (
+                      <li key={i}>
+                        {t.prize} · слот {t.slot} → {t.nick}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            )}
             <PrizeBanner prize={availablePrize} candidate={candidate} />
             <Roller strip={strip} offsetPx={offsetPx} spinning={spinning} hasCandidate={!!candidate} />
 

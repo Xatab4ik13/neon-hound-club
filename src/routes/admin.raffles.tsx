@@ -37,6 +37,8 @@ import {
   patchRafflePrize,
   deleteRafflePrize,
   type RafflePrizeDto,
+  saveRafflePrizeScript,
+  fetchRaffleScriptCheck,
 } from "@/lib/blogger-raffles";
 import { ApiError } from "@/lib/api";
 import { uploadFileToS3 } from "@/lib/garage-api";
@@ -509,6 +511,7 @@ function RaffleModal({
         </div>
 
         {mode === "edit" && raffleId && <PrizesEditor raffleId={raffleId} />}
+        {mode === "edit" && raffleId && <ScriptEditor raffleId={raffleId} />}
         {mode === "create" && (
           <div className="rounded-md border border-dashed border-zinc-300 p-3 text-xs text-zinc-500 dark:border-zinc-700">
             Призы добавляются после сохранения розыгрыша.
@@ -626,6 +629,100 @@ function PrizesEditor({ raffleId }: { raffleId: string }) {
           onClick={() => add.mutate()}
         >
           Добавить
+        </Btn>
+      </div>
+    </div>
+  );
+}
+
+// ───────── Заранее определённые победители ─────────
+// По каждому призу — ники по слотам. Рулетка блогера остановится ровно на них по порядку.
+
+function ScriptEditor({ raffleId }: { raffleId: string }) {
+  const qc = useQueryClient();
+  const checkQk = ["admin", "raffles", raffleId, "script-check"] as const;
+  const { data, refetch, isFetching } = useQuery({
+    queryKey: checkQk,
+    queryFn: () => fetchRaffleScriptCheck(raffleId),
+  });
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+
+  const save = useMutation({
+    mutationFn: ({ prizeId, text }: { prizeId: string; text: string }) =>
+      saveRafflePrizeScript(
+        prizeId,
+        text.split("\n").map((l) => l.trim()).filter(Boolean),
+      ),
+    onSuccess: (_r, v) => {
+      toast.success("Сохранено");
+      setDrafts((d) => {
+        const n = { ...d };
+        delete n[v.prizeId];
+        return n;
+      });
+      qc.invalidateQueries({ queryKey: checkQk });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Не получилось"),
+  });
+
+  const items = data?.items ?? [];
+
+  return (
+    <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
+      <div className="mb-1 text-sm font-medium">Заранее определённые победители</div>
+      <p className="mb-3 text-xs text-zinc-500">
+        По одному нику в строке, по порядку слотов. Пустой список — приз разыгрывается случайно.
+        Видно только админам.
+      </p>
+      <div className="space-y-4">
+        {items.map((it) => {
+          const saved = it.slots.map((s) => s.nick ?? "").join("\n");
+          const text = drafts[it.prizeId] ?? saved;
+          const dirty = drafts[it.prizeId] !== undefined && drafts[it.prizeId] !== saved;
+          const filled = it.slots.length;
+          return (
+            <div key={it.prizeId} className="rounded border border-zinc-200 p-3 dark:border-zinc-800">
+              <div className="mb-2 flex items-center justify-between text-sm">
+                <span className="font-medium">{it.name}</span>
+                <span className={filled === it.qty ? "text-emerald-600" : filled === 0 ? "text-zinc-500" : "text-amber-600"}>
+                  {filled} из {it.qty} · зафиксировано {it.fixedCount}
+                </span>
+              </div>
+              <textarea
+                value={text}
+                onChange={(e) => setDrafts((d) => ({ ...d, [it.prizeId]: e.target.value }))}
+                rows={Math.min(10, Math.max(2, it.qty))}
+                className="w-full rounded border border-zinc-300 bg-transparent p-2 font-mono text-xs dark:border-zinc-700"
+                placeholder="ник победителя слота 1"
+              />
+              {it.slots.length > 0 && (
+                <ol className="mt-2 space-y-0.5 text-xs">
+                  {it.slots.map((s) => (
+                    <li key={s.slot} className={s.tickets === 0 || s.fixedMatches === false ? "text-red-600" : ""}>
+                      {s.slot}. {s.nick} — билетов {s.tickets}
+                      {s.fixedMatches === true && " · зафиксирован ✓"}
+                      {s.fixedMatches === false && " · ЗАФИКСИРОВАН ДРУГОЙ ЧЕЛОВЕК"}
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <div className="mt-2">
+                <Btn
+                  variant="primary"
+                  disabled={!dirty || save.isPending}
+                  onClick={() => save.mutate({ prizeId: it.prizeId, text })}
+                >
+                  Сохранить
+                </Btn>
+              </div>
+            </div>
+          );
+        })}
+        {items.length === 0 && <div className="text-xs text-zinc-500">Сначала добавьте призы.</div>}
+      </div>
+      <div className="mt-3">
+        <Btn variant="ghost" onClick={() => refetch()} disabled={isFetching}>
+          Обновить проверку
         </Btn>
       </div>
     </div>
