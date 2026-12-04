@@ -295,19 +295,11 @@ function BloggerRaffleDetailPage() {
               {board.raffle.title}
             </h1>
             <p className="mt-1.5 inline-flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
-              {(board.participants.length).toLocaleString("ru-RU")} участников ·{" "}
               {(totalT).toLocaleString("ru-RU")} билетов в пуле
               {finished && <span className="ml-2 text-primary">· завершён</span>}
             </p>
           </div>
           <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
-            onClick={toggleTest}
-            className={`h-10 border px-3 font-mono text-[11px] uppercase tracking-wider ${testMode ? "border-amber-400 bg-amber-400/15 text-amber-300" : "border-white/[0.08] text-muted-foreground hover:text-primary"}`}
-          >
-            {testMode ? "Тест: вкл" : "Тест"}
-          </button>
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
@@ -321,20 +313,6 @@ function BloggerRaffleDetailPage() {
 
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="flex min-w-0 flex-col">
-            {testMode && (
-              <div className="mb-3 border border-amber-400/50 bg-amber-400/10 px-4 py-2 text-sm text-amber-200">
-                Тестовый режим: ничего не записывается, победители не фиксируются.
-                {testLog.length > 0 && (
-                  <ol className="mt-2 space-y-0.5 font-mono text-xs">
-                    {testLog.map((t, i) => (
-                      <li key={i}>
-                        {t.prize} · слот {t.slot} → {t.nick}
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </div>
-            )}
             <PrizeBanner prize={availablePrize} candidate={candidate} />
             <Roller strip={strip} offsetPx={offsetPx} spinning={spinning} hasCandidate={!!candidate} winnerIndex={winnerIndex} />
 
