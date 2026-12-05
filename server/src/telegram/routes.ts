@@ -35,6 +35,10 @@ export async function tgRoutes(app: FastifyInstance) {
   });
 
   app.post("/orders", async (req, reply) => {
+    // Продажи в Telegram закрыты.
+    if (process.env.TG_SALES_OPEN !== "1") {
+      return reply.code(403).send({ error: "sales_closed", message: "Продажи завершены" });
+    }
     const p = z.object({
       initData: z.string().max(4096).default(""),
       phone: z.string().max(32),
