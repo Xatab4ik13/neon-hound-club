@@ -55,7 +55,23 @@ const SHIRTS = [
 
 type Line = { size: string; qty: number };
 
+const TG_SALES_CLOSED = true;
+
 function TgMiniApp() {
+  if (TG_SALES_CLOSED) {
+    return (
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black px-6 text-center">
+        <div>
+          <h1 className="text-3xl font-black uppercase tracking-wide text-white">Продажи завершены</h1>
+          <p className="mt-3 text-sm text-white/60">Спасибо всем, кто участвовал!</p>
+        </div>
+      </div>
+    );
+  }
+  return <TgMiniAppInner />;
+}
+
+function TgMiniAppInner() {
   const [pack, setPack] = useState(3);
   const [customTickets, setCustomTickets] = useState<number | null>(null);
   const [shirts, setShirts] = useState<Record<string, Line>>({});
