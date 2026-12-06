@@ -75,6 +75,7 @@ const NAV: { label: string; href: string; icon: LucideIcon }[] = [
 
 function BloggerLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarHidden, setSidebarHidden] = useState(false);
   const { pathname } = useLocation();
   const isMobile = useIsMobile();
   const viewer = useViewer();
@@ -149,14 +150,27 @@ function BloggerLayout() {
       />
 
       <div className="relative flex min-h-screen">
-        <aside className="sticky top-0 hidden h-screen w-80 shrink-0 flex-col overflow-hidden border-r border-white/[0.06] bg-black/40 backdrop-blur-md lg:flex">
-          <SidebarBody pathname={pathname} />
+        <aside
+          aria-hidden={sidebarHidden}
+          inert={sidebarHidden}
+          className={`sticky top-0 hidden h-screen w-80 shrink-0 flex-col overflow-hidden border-r border-white/[0.06] bg-black/40 backdrop-blur-md transition-[margin] duration-300 ease-in-out lg:flex ${
+            sidebarHidden ? "-ml-80" : "ml-0"
+          }`}
+        >
+          <SidebarBody pathname={pathname} onHide={() => setSidebarHidden(true)} />
         </aside>
 
         <MobileDrawer open={menuOpen} onClose={() => setMenuOpen(false)} pathname={pathname} />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <TopBar onMenu={() => setMenuOpen(true)} onPlaqueClick={goToSettings} />
+          <TopBar
+            onMenu={() => {
+              setMenuOpen(true);
+              setSidebarHidden(false);
+            }}
+            onPlaqueClick={goToSettings}
+            desktopMenuHidden={sidebarHidden}
+          />
           <Outlet />
         </div>
       </div>
@@ -167,9 +181,11 @@ function BloggerLayout() {
 function SidebarBody({
   pathname,
   onNavigate,
+  onHide,
 }: {
   pathname: string;
   onNavigate?: () => void;
+  onHide?: () => void;
 }) {
   const activeIndex = NAV.findIndex((item) =>
     item.href === "/blogger" ? pathname === "/blogger" : pathname.startsWith(item.href),
@@ -182,6 +198,19 @@ function SidebarBody({
       </div>
 
       <div className="relative z-10 px-6 pb-3 pt-7">
+        {onHide && (
+          <button
+            type="button"
+            onClick={onHide}
+            aria-label="Скрыть меню"
+            title="Скрыть меню"
+            className="absolute right-4 top-5 flex h-9 w-9 items-center justify-center border border-border/60 text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <path d="M4 5v14M15 6l-6 6 6 6" />
+            </svg>
+          </button>
+        )}
         <Link to="/" onClick={onNavigate} className="block" aria-label="HELLHOUND home">
           <span
             className="block font-display text-3xl font-black tracking-tight text-foreground"
@@ -280,7 +309,15 @@ function MobileDrawer({
   );
 }
 
-function TopBar({ onMenu, onPlaqueClick }: { onMenu: () => void; onPlaqueClick: () => void }) {
+function TopBar({
+  onMenu,
+  onPlaqueClick,
+  desktopMenuHidden,
+}: {
+  onMenu: () => void;
+  onPlaqueClick: () => void;
+  desktopMenuHidden: boolean;
+}) {
   const profile = useBloggerProfile();
   return (
     <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-background/80 backdrop-blur-md">
@@ -289,7 +326,9 @@ function TopBar({ onMenu, onPlaqueClick }: { onMenu: () => void; onPlaqueClick: 
           type="button"
           onClick={onMenu}
           aria-label="Открыть меню"
-          className="flex h-10 w-10 items-center justify-center border border-white/[0.08] text-muted-foreground transition-colors hover:text-primary lg:hidden"
+          className={`flex h-10 w-10 items-center justify-center border border-white/[0.08] text-muted-foreground transition-colors hover:text-primary ${
+            desktopMenuHidden ? "" : "lg:hidden"
+          }`}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M3 6h18M3 12h18M3 18h18" />

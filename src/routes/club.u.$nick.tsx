@@ -3,7 +3,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   PlumpArrowLeft as ArrowLeft,
   Bike,
-  Calendar,
   PlumpMap as MapPin,
   Trophy,
   Award,
@@ -230,9 +229,6 @@ function UserView({ user }: { user: ProfileView }) {
                 <Bike className="h-3 w-3" /> {user.bike}
               </span>
             )}
-            <span className="flex items-center gap-1.5">
-              <Calendar className="h-3 w-3" /> в клубе с {user.joined}
-            </span>
           </div>
 
           {/* Значки — плашка на всю ширину под аватаркой */}
